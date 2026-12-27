@@ -1,0 +1,99 @@
+# OnCall Copilot
+
+An agent that investigates why a service is failing. Given an alert, it searches logs, past incidents and runbooks, then writes a root-cause report that cites its evidence.
+
+## Results
+
+> Fill this in with your MiniLM + Elasticsearch numbers. Don't publish numbers from the `hash` embedder; it's an offline test stand-in.
+
+| Retrieval (35 held-out incidents) | keyword | vector | hybrid |
+|---|---|---|---|
+| Runbook recall@1 | | | |
+| Runbook recall@5 | | | |
+| Similar-incident hit@1 | | | |
+| Stale runbook ranked above the correct one | | | |
+
+| Agent (week 3) | value |
+|---|---|
+| Root-cause accuracy | |
+| Evidence citation precision | |
+| Median investigation time / tool calls | |
+
+## Architecture
+
+```
+alert ──► agent loop (week 2) ──► MCP tools ──► search layer (week 1) ──► Elasticsearch
+                                   search_logs         BM25 + kNN + RRF       oncall-logs
+                                   find_similar_incidents                     oncall-incidents
+                                   search_runbooks                            oncall-runbooks
+                                   create_ticket
+```
+
+## Docs
+
+- [`docs/DESIGN.md`](docs/DESIGN.md): architecture, retrieval, MCP tools, agent loop, evals, Copilot prompts
+- [`docs/TASKS.md`](docs/TASKS.md): the task list, with who writes what
+- [`.github/copilot-instructions.md`](.github/copilot-instructions.md): project context GitHub Copilot reads automatically
+
+## Quick start
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1      # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+pip install -e ".[dev]"
+python -m oncall.datagen.generate
+pytest
+```
+
+macOS / Linux:
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+python -m oncall.datagen.generate          # synthetic logs + incidents -> data/generated/
+pytest                                     # offline unit tests
+
+docker compose up -d                       # Elasticsearch on :9200 (add --profile ui for Kibana)
+python -m oncall.ingest                    # embed + index runbooks, incidents, logs
+python -m evals.eval_retrieval --backend es --out evals/results/es-minilm-title.json
+python -m evals.eval_retrieval --backend es --query title+logs --out evals/results/es-minilm-title-logs.json
+
+python -m oncall.search.cli runbooks "index went read only after the disk filled" --backend es
+```
+
+No Docker? `--backend local` runs the same search logic in memory. `ONCALL_EMBEDDER=hash` skips the model download (lexical only, for tests).
+
+## The dataset, and why it's built this way
+
+* **16 failure scenarios**, each mapped to one current runbook (`oncall/datagen/scenarios.py`). Examples: Kafka consumer lag, Elasticsearch flood-stage watermark, Hikari pool exhaustion, expired TLS cert, DNS failures, bad deploy config.
+* **Alerts describe symptoms, not causes.** `checkout-api request timeouts` could be a connection pool, a slow query, or GC. The agent has to look at logs to tell them apart.
+* **Evidence often lives on another service.** A slow query alerts on checkout-api, but the proof is in order-db logs.
+* **Noise and red herrings.** About 90% of log lines are normal traffic, including scary-looking WARNs that don't matter.
+* **2 deprecated runbooks** (`status: deprecated`, old `last_reviewed`). They compete with current ones in search on purpose, which gives you a real failure mode to find and fix.
+* **Held-out split.** The latest third of incidents per scenario is "open": the agent only sees the alert. Answers sit in `ground_truth.jsonl`, which is never indexed.
+
+## Layout
+
+```
+oncall/datagen/     scenarios + generator
+oncall/runbooks.py  markdown -> section chunks (citable as runbook-id#section)
+oncall/embed.py     MiniLM embedder (+ offline hash stand-in)
+oncall/search/      fusion (RRF), local backend, Elasticsearch backend, CLI
+oncall/ingest.py    load everything into Elasticsearch
+evals/              retrieval eval (week 1); agent eval goes here in week 3
+data/runbooks/      18 runbooks (16 current, 2 deprecated)
+```
+
+## Working with GitHub Copilot
+
+Open this folder itself in VS Code (File → Open Folder), so Copilot finds `.github/`. Then send this in Copilot Chat to check it loaded the project context:
+
+```text
+#file:docs/DESIGN.md #file:docs/TASKS.md
+Before we write any code: in 5–6 bullets, summarize what this project does, the architecture from alert to report, which files use comment-first mode, and the hard rules you'll follow. Then tell me which task in TASKS.md is the first one tagged [CP]. Don't write code yet.
+```
+
+The answer should mention that ground truth is never exposed to the agent, MCP SDK v2 only, and comment-first mode. Then work through `docs/TASKS.md` in order.
