@@ -59,3 +59,12 @@ def test_filters(backend):
     assert hits and all(h.doc["service"] == "auth-svc" and h.doc["level"] == "ERROR" for h in hits)
     hits = hybrid(backend, RUNBOOKS_INDEX, "kafka consumer lag", 10, Filters(exclude_status=["deprecated"]))
     assert all(h.doc["status"] == "current" for h in hits)
+
+
+def test_identity_fields_stay_fixed_within_an_incident():
+    import re
+    _, _, truth, logs = generate(60, 0.33, seed=3)
+    by_id = {l["id"]: l["message"] for l in logs}
+    for t in truth:
+        nodes = {m for i in t["signal_log_ids"] for m in re.findall(r"es-data-\d+", by_id[i])}
+        assert len(nodes) <= 1, f"{t['id']} mentions several nodes: {nodes}"

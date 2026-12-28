@@ -21,6 +21,10 @@ from oncall.datagen.scenarios import NOISE, SCENARIOS, SERVICES, Scenario
 
 PATHS = ["orders", "cart", "items", "users/me", "search", "payments", "inventory/sku", "notifications"]
 START = datetime(2026, 9, 1, tzinfo=timezone.utc)
+# Scenario params that are measurements and may differ on every log line. Everything else
+# (node names, hosts, topics, partitions, pool sizes...) is an identity and stays fixed per incident.
+VARYING = {"lag", "poll", "ms", "rows", "cpu", "heap", "pause", "full", "evicted", "hit", "wait",
+           "retry", "days", "urp", "start"}
 
 
 def _fill(template: str, params: dict) -> str:
@@ -63,7 +67,11 @@ def make_incident(r: random.Random, sc: Scenario, idx: int, alert_at: datetime):
     for _ in range(r.randint(3, 6)):
         for lvl, tmpl in sc.signal:
             t += timedelta(seconds=r.uniform(5, 60))
-            p = {**params, **sc.params(r), "svc": svc}  # vary numbers line to line
+            # Vary only measurements line to line; identities (node, host, topic, index...) stay fixed
+            # for the whole incident, so the logs agree with ground truth. sc.params(r) is still called
+            # every line so the random sequence (and therefore every log id) is unchanged.
+            fresh = sc.params(r)
+            p = {**params, **{k: v for k, v in fresh.items() if k in VARYING}, "svc": svc}
             line = _log(r, t, cause_svc, lvl, _fill(tmpl, p))
             logs.append(line)
             signal_ids.append(line["id"])
