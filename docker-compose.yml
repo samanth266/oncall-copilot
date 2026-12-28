@@ -2,7 +2,7 @@
 # Check https://www.elastic.co/downloads/elasticsearch for the latest 9.x tag and update ES_VERSION if needed.
 services:
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-9.1.0}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-9.6.0}
     container_name: oncall-es
     environment:
       - discovery.type=single-node
@@ -13,14 +13,14 @@ services:
     volumes:
       - esdata:/usr/share/elasticsearch/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      test: [ "CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'" ]
       interval: 10s
       retries: 30
 
   # Optional: browse your indices at http://localhost:5601
   kibana:
-    image: docker.elastic.co/kibana/kibana:${ES_VERSION:-9.1.0}
-    profiles: ["ui"]
+    image: docker.elastic.co/kibana/kibana:${ES_VERSION:-9.6.0}
+    profiles: [ "ui" ]
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
     ports:
