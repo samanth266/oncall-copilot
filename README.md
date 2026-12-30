@@ -4,20 +4,15 @@ An agent that investigates why a service is failing. Given an alert, it searches
 
 ## Results
 
-> Fill this in with your MiniLM + Elasticsearch numbers. Don't publish numbers from the `hash` embedder; it's an offline test stand-in.
+| Retrieval, 35 held-out incidents (hybrid search, MiniLM) | Alert title only | Title + top 5 log lines |
+|---|---|---|
+| Runbook recall@1 | 0.257 | 0.486 |
+| Runbook recall@5 | 0.771 | 0.686 |
+| Runbook MRR | 0.475 | 0.600 |
+| Deprecated runbook ranked above correct | 0.286 | 0.229 |
+| Similar-incident hit@1 | 0.743 | 0.686 |
 
-| Retrieval (35 held-out incidents) | keyword | vector | hybrid |
-|---|---|---|---|
-| Runbook recall@1 | | | |
-| Runbook recall@5 | | | |
-| Similar-incident hit@1 | | | |
-| Stale runbook ranked above the correct one | | | |
-
-| Agent (week 3) | value |
-|---|---|
-| Root-cause accuracy | |
-| Evidence citation precision | |
-| Median investigation time / tool calls | |
+Adding log evidence nearly doubles first-place accuracy, but a fixed pipeline also pulls in red-herring log lines, which cause most of the remaining misses. That gap is what the agent has to close.
 
 ## Architecture
 

@@ -13,14 +13,14 @@ Design reference: `docs/DESIGN.md`.
 ---
 
 ## Days 1–4 — data and retrieval
-- [ ] **T1 [ME]** Push this repo to GitHub; venv; `pip install -e ".[dev]"`; `pytest` green; open the folder
+- [x] **T1 [ME]** Push this repo to GitHub; venv; `pip install -e ".[dev]"`; `pytest` green; open the folder
   in VS Code and run the Copilot check prompt (see README). Done when: repo on GitHub, tests pass,
   Copilot's summary mentions the ground-truth rule, MCP SDK v2 and comment-first mode.
-- [ ] **T2 [ME]** Read 1 incident end to end (`logs.jsonl` + `ground_truth.jsonl`), then investigate 1 open
+- [x] **T2 [ME]** Read 1 incident end to end (`logs.jsonl` + `ground_truth.jsonl`), then investigate 1 open
   incident by hand with `python -m oncall.search.cli` and write its report JSON. (30–45 min)
   Done when: steps written in `NOTES.md` — these become the agent's strategy.
-- [ ] **T3 [ME]** `docker compose up -d`, `python -m oncall.ingest`. Done when: 3 indices have expected counts.
-- [ ] **T4 [ME]** `eval_retrieval` on ES with MiniLM, both `--query` modes; save JSON.
+- [x] **T3 [ME]** `docker compose up -d`, `python -m oncall.ingest`. Done when: 3 indices have expected counts.
+- [x] **T4 [ME]** `eval_retrieval` on ES with MiniLM, both `--query` modes; save JSON.
   Done when: README retrieval table filled from `evals/results/`.
 - [ ] **T5 [CP]** `oncall/search/rerank.py` (cross-encoder) + `--rerank` flag. Done when: offline test passes.
 - [ ] **T6 [ME]** Measure hybrid vs. hybrid + re-ranker; look at the misses; write the one-sentence result.
