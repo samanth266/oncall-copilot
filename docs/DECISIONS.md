@@ -156,3 +156,27 @@ Status: **Accepted** (in the code or plan), **Proposed** (agreed direction, not 
 
 ### D31. Skipped the "fixed script" step (T9) — Accepted
 - Copilot's run through the MCP server already proved the tools work end to end, so the loop was built next.
+
+### D32. `cause_service` restricted to our service names — Accepted
+- Found in the eval: 2 "wrong" cause services were naming issues: `payments` instead of `payments-svc`, and
+  an external API (`api.stripe.example`) instead of the service whose logs showed the retry storm.
+- Fix: an enum of our services, with the definition "the one of OUR services whose logs contain the cause
+  evidence; external providers go in the summary". Same lesson as D30: constrain the schema.
+
+### D33. Memory ablation — Accepted
+- Question: does the agent's 100% come from investigating, or from copying `runbook_id` from similar past incidents
+  (which reuse alert titles)?
+- Test: `agent_no_memory` hides `find_similar_incidents`. Result: still 100% root cause, 100% evidence precision;
+  +1 tool call and +25% tokens. Memory is a shortcut, not the source of the answer.
+- Side finding: without the tool, the model invented incident ids to fill `similar_incidents` (0.31 per report);
+  all were caught by citation validation.
+
+### D34. Evaluation design — Accepted
+- Four configurations on the same 35 held-out incidents, graded in code against ground truth (no LLM judge).
+- Results saved per (config, run, incident) as they finish; the runner resumes after interruptions, so evals fit
+  the free tier's 500 requests/day. LLM calls are spaced to stay under 15 requests/minute.
+- 1 run per configuration for v1.0; runs 2–3 (variance) are optional follow-up work.
+
+### D35. Docker Compose for the whole system — Accepted
+- Services: elasticsearch, seed (generate + ingest once), mcp-server (Streamable HTTP), agent (tools profile).
+- Models are downloaded at image build time and used offline, so containers start without network access to Hugging Face.

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from oncall.datagen.scenarios import SERVICES
 from oncall.runbooks import load_all
 
 CURRENT_RUNBOOK_IDS = sorted(
@@ -55,7 +56,14 @@ REPORT_TOOL = {
                     ),
                     "enum": CURRENT_RUNBOOK_IDS,
                 },
-                "cause_service": {"type": "string"},
+                "cause_service": {
+                    "type": "string",
+                    "description": (
+                        "The one of OUR services whose logs contain the cause evidence. "
+                        "External providers (e.g. a third-party API) belong in the summary, not here."
+                    ),
+                    "enum": SERVICES,
+                },
                 "summary": {"type": "string"},
                 "evidence": {
                     "type": "array",
@@ -123,6 +131,12 @@ REPORT_TOOL = {
 #   - confidence must be high/medium/low
 def validate_report(report: Report, seen_ids: set[str], runbook_ids: set[str]) -> list[str]:
     violations = []
+    if report.cause_service not in SERVICES:
+        violations.append(
+            f"Unknown cause service: {report.cause_service}. "
+            f"Allowed service names: {', '.join(SERVICES)}"
+        )
+
     if report.root_cause_category not in runbook_ids:
         violations.append(
             f"Unknown current runbook category: {report.root_cause_category}. "

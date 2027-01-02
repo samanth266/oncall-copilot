@@ -8,7 +8,7 @@ import pytest
 os.environ.setdefault("ONCALL_EMBEDDER", "hash")
 
 import oncall.agent as agent_module
-from oncall.agent import investigate
+from oncall.agent import investigate, rate_limited_chat_completion
 from oncall.config import INCIDENTS_INDEX, LOGS_INDEX, RUNBOOKS_INDEX
 from oncall.datagen.generate import generate
 from oncall.embed import get_embedder
@@ -196,6 +196,10 @@ async def test_agent_finishes_with_submit_report_and_hides_create_ticket_by_defa
 
     assert result["report"] == report_arguments
     assert result["seen_ids"]
+    assert result["hallucinated_ids"] == []
+    assert result["input_tokens"] == 30
+    assert result["output_tokens"] == 15
+    assert result["seconds"] >= 0
     assert set(entry["log_id"] for entry in result["report"]["evidence"]) <= expected_ids
     assert len(fake_llm.requests) == 3
     offered_tools = {
@@ -209,6 +213,30 @@ async def test_agent_finishes_with_submit_report_and_hides_create_ticket_by_defa
         "report": report_arguments,
         "violations": [],
     }
+
+
+@pytest.mark.anyio
+async def test_hidden_tool_is_not_offered_or_named_in_system_prompt(tmp_path):
+    incident, arguments, _, report_arguments, server, trace_path = _build_agent_case(tmp_path)
+    fake_llm = FakeLLM(_investigation_responses(arguments, report_arguments))
+
+    async with Client(server, raise_exceptions=True) as mcp_client:
+        await investigate(
+            incident,
+            fake_llm,
+            "fake-model",
+            mcp_client,
+            trace_path,
+            hide_tools={"find_similar_incidents"},
+        )
+
+    offered_tools = {
+        tool["function"]["name"] for tool in fake_llm.requests[0]["tools"]
+    }
+    system_prompt = fake_llm.requests[0]["messages"][0]["content"]
+    assert "find_similar_incidents" not in offered_tools
+    assert "find_similar_incidents" not in system_prompt
+    assert "search_runbooks" in system_prompt
 
 
 @pytest.mark.anyio
@@ -333,6 +361,7 @@ async def test_second_invalid_report_is_kept_with_hallucinated_ids_removed(tmp_p
         )
 
     assert result["report"]["evidence"] == [report_arguments["evidence"][0]]
+    assert result["hallucinated_ids"] == ["invented-log-id"]
     assert any("invented-log-id" in item for item in result["violations"])
     trace_record = json.loads(trace_path.read_text(encoding="utf-8").splitlines()[-1])
     assert trace_record["report"] == result["report"]
@@ -375,3 +404,64 @@ async def test_budget_forces_submit_report_with_low_confidence(tmp_path, monkeyp
         "submit_report"
     ]
     assert forced_request["tool_choice"]["function"]["name"] == "submit_report"
+
+
+def test_rate_limited_chat_completion_waits_for_the_next_minute_slot(monkeypatch):
+    now = [0.0]
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(agent_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(agent_module.time, "sleep", sleep)
+    monkeypatch.setenv("ONCALL_LLM_RPM", "1")
+    agent_module._LLM_REQUEST_TIMES.clear()
+
+    class Client:
+        def __init__(self):
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(create=lambda **kwargs: kwargs)
+            )
+
+    llm = Client()
+    assert rate_limited_chat_completion(llm, {"model": "fake"}) == {"model": "fake"}
+    assert rate_limited_chat_completion(llm, {"model": "fake"}) == {"model": "fake"}
+    assert sleeps == [60.0]
+
+
+def test_rate_limited_chat_completion_retries_rate_limit(monkeypatch):
+    now = [0.0]
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    class FakeRateLimitError(Exception):
+        pass
+
+    monkeypatch.setattr(agent_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(agent_module.time, "sleep", sleep)
+    monkeypatch.setattr(agent_module, "RateLimitError", FakeRateLimitError)
+    monkeypatch.setenv("ONCALL_LLM_RPM", "14")
+    agent_module._LLM_REQUEST_TIMES.clear()
+
+    class Client:
+        def __init__(self):
+            self.calls = 0
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(create=self.create)
+            )
+
+        def create(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise FakeRateLimitError()
+            return kwargs
+
+    llm = Client()
+    assert rate_limited_chat_completion(llm, {"model": "fake"}) == {"model": "fake"}
+    assert llm.calls == 2
+    assert sleeps == [1]

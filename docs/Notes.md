@@ -60,3 +60,12 @@ Tool errors go back to the model as messages, not as exceptions, so the agent ca
   after a validation error. An enum in the tool schema fixed it. Lesson: constrain the schema, don't just instruct.
 - Early check: 4/4 incidents correct (1053, 1087, 1079, 1097), including 3 the retrieval baselines missed.
   Caveat: 4 incidents, and the synthetic cause lines are distinctive, so the full eval will likely be lower.
+
+## T14–T16: full evaluation
+- Single-shot and two-step scored 25.7% and 48.6%, the same as the T4 retrieval eval → the new runner grades consistently.
+- Agent: 35/35 root causes, 100% evidence precision, median 4 tool calls and 24 s. Single-call RAG: 77% / 46%.
+- The agent's only two "mistakes" were cause-service naming (payments vs. payments-svc; an external API).
+  Fixed with an enum (D32). Constrain the schema, again.
+- Ablation without past-incident lookup: still 100%. The investigation finds the cause; memory only saves a tool call.
+- Without that tool, the model made up incident ids (INC-9999, INC-8821...). Validation caught all of them.
+- 100% with and without memory also means this test set is too easy to separate agent designs → harder set is v1.1.

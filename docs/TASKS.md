@@ -40,18 +40,18 @@ Design reference: `docs/DESIGN.md`.
   Done when: tag `v0.2-agent`. **Add the project to the resume.**
 
 ## Days 10–14 — evals and polish
-- [ ] **T14 [ME+CP]** `evals/eval_agent.py`: root-cause accuracy, cause-service accuracy, evidence precision,
+- [x] **T14 [ME+CP]** `evals/eval_agent.py`: root-cause accuracy, cause-service accuracy, evidence precision,
   hallucinated citations, stale-runbook rate, tool calls/tokens. I write the metric functions; [CP] the runner.
-- [ ] **T14b [ME+CP]** Baseline 3, single-shot RAG with one LLM call (`evals/baseline_llm.py`): give the model
+- [x] **T14b [ME+CP]** Baseline 3, single-shot RAG with one LLM call (`evals/baseline_llm.py`): give the model
   the alert, the top 5 log lines and the top 5 runbook chunks; it returns a report in the same schema, with no
   tools and no loop. Same model as the agent. Done when: it runs on all 35 open incidents and is scored by the
   same metric functions as the agent.
-- [ ] **T15 [ME]** Eval, 3 runs each: (1) single-shot retrieval, (2) two-step pipeline, (3) single-shot RAG
-  with one LLM call, (4) agent. Done when: one README table with all four; the agent beats the strongest baseline.
-- [ ] **T16 [ME]** Read 10–20 failed traces, fix the biggest failure category, re-run. Log in `evals/CHANGELOG.md`.
-- [ ] **T17 [CP]** Dockerfile + compose services (`seed`, `mcp-server`, `agent`, optional `ollama`).
+- [x] **T15 [ME]** Eval, 1 run each (runs 2–3 optional): (1) single-shot retrieval, (2) two-step pipeline,
+  (3) single-shot RAG with one LLM call, (4) agent. Done when: one README table with all four; the agent beats the strongest baseline.
+- [x] **T16 [ME]** Read 10–20 failed traces, fix the biggest failure category, re-run. Log in `evals/CHANGELOG.md`.
+- [x] **T17 [CP]** Dockerfile + compose services (`seed`, `mcp-server`, `agent`, optional `ollama`).
   Done when: `docker compose up -d && docker compose run agent eval` reproduces the README table.
-- [ ] **T18 [ME]** README: metrics first, architecture diagram, sample report, the error-analysis story,
+- [x] **T18 [ME]** README: metrics first, architecture diagram, sample report, the error-analysis story,
   limitations. Done when: tag `v1.0`; resume bullet updated with real numbers.
 
 ## If time allows (in this order)
@@ -59,6 +59,8 @@ Design reference: `docs/DESIGN.md`.
 - [ ] **S2 [CP]** OpenTelemetry spans → Phoenix; one Phoenix screenshot in the README.
 
 ## Later (v1.1+, while interviewing)
+- Harder eval set: varied alert and incident wording, decoy errors on other services, two overlapping incidents.
+- Runs 2–3 for variance; a paid model for comparison (e.g. Gemini Helium).
 - Faithfulness LLM judge checked against 20 hand-labelled reports
 - GitHub Action: offline retrieval eval on every push
 - `get_service_dependencies` tool over a service graph

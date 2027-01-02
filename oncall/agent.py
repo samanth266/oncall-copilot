@@ -4,9 +4,11 @@ import argparse
 import json
 import os
 import time
+from collections import deque
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
 
 import anyio
 from dotenv import load_dotenv
@@ -22,30 +24,76 @@ from oncall.search.factory import make_backend
 # --- Settings ---
 # MAX_TOOL_CALLS = 12 ; traces are written to traces/<incident>-<timestamp>.jsonl
 MAX_TOOL_CALLS = 12
+_LLM_REQUEST_TIMES: deque[float] = deque()
+_LLM_REQUEST_LOCK = Lock()
 
-# --- SYSTEM_PROMPT: my investigation method from T2 ---
-#   - Start with search_logs on the alerting service, levels WARN and ERROR, from 30 minutes before to 15 minutes after
-#     the alert, with an EMPTY query (that lists the errors instead of guessing words).
-#   - If log lines point to another service ("timeout calling X", "upstream X returned 503", "circuit breaker OPEN for X"),
-#     search that service the same way.
-#   - Routine-looking warnings (deprecated config, "retrying request", "slow request") are usually noise unless they start right at the incident.
-#   - Turn the most specific error you found into a short query for search_runbooks and find_similar_incidents.
-#   - Cite 2-3 cause-side log ids as evidence and downstream symptoms as impact.
-#   - Prefer the #mitigation runbook section and only cite ids that tools returned.
-#   - Finish by calling submit_report.
-SYSTEM_PROMPT = """You are an on-call engineer investigating an incident.
-Start with search_logs on the alerting service, using WARN and ERROR levels in the
-window from 30 minutes before to 15 minutes after the alert, with an empty query.
-If logs point to another service (for example, "timeout calling X",
-"upstream X returned 503", or "circuit breaker OPEN for X"), search that service
-the same way. Routine-looking warnings such as deprecated config, retrying
-requests, or slow requests are usually noise unless they start at the incident.
-Turn the most specific error into a short query for search_runbooks and
-find_similar_incidents. Cite 2-3 cause-side log ids as evidence and downstream
-symptoms as impact. Prefer the runbook's #mitigation section. Include the cause,
-cause service, runbook section (runbook_id#section), similar incidents,
-confidence, and next steps. Cite only ids returned by tools, and finish by
-calling submit_report; do not provide a free-text final answer."""
+
+def _wait_for_llm_slot(rpm: int) -> None:
+    while True:
+        with _LLM_REQUEST_LOCK:
+            now = time.monotonic()
+            while _LLM_REQUEST_TIMES and _LLM_REQUEST_TIMES[0] <= now - 60:
+                _LLM_REQUEST_TIMES.popleft()
+            if len(_LLM_REQUEST_TIMES) < rpm:
+                _LLM_REQUEST_TIMES.append(now)
+                return
+            wait_seconds = 60 - (now - _LLM_REQUEST_TIMES[0])
+        time.sleep(wait_seconds)
+
+
+def rate_limited_chat_completion(llm, request):
+    """Throttle every attempt, including retries, through one shared request window."""
+    rpm = int(os.getenv("ONCALL_LLM_RPM", "14"))
+    if rpm < 1:
+        raise ValueError("ONCALL_LLM_RPM must be at least 1")
+
+    for attempt in range(4):
+        _wait_for_llm_slot(rpm)
+        try:
+            return llm.chat.completions.create(**request)
+        except RateLimitError:
+            if attempt == 3:
+                raise
+            time.sleep(2**attempt)
+
+def _system_prompt_for_tools(tool_names: set[str]) -> str:
+    prompt = ["You are an on-call engineer investigating an incident."]
+    if "search_logs" in tool_names:
+        prompt.extend(
+            [
+                "Start with search_logs on the alerting service, using WARN and ERROR levels in the",
+                "window from 30 minutes before to 15 minutes after the alert, with an empty query.",
+                'If logs point to another service (for example, "timeout calling X",',
+                '"upstream X returned 503", or "circuit breaker OPEN for X"), search that service',
+                "the same way. Routine-looking warnings such as deprecated config, retrying",
+                "requests, or slow requests are usually noise unless they start at the incident.",
+            ]
+        )
+    else:
+        prompt.append("Investigate the alert using only the evidence returned by available tools.")
+
+    query_tools = [
+        tool_name
+        for tool_name in ("search_runbooks", "find_similar_incidents")
+        if tool_name in tool_names
+    ]
+    if query_tools:
+        prompt.append(
+            "Turn the most specific error you found into a short query for "
+            + " and ".join(query_tools)
+            + "."
+        )
+    prompt.extend(
+        [
+            "Cite 2-3 cause-side log ids as evidence and downstream symptoms as impact.",
+            "Prefer the runbook's #mitigation section. Include the cause, cause service,",
+            "runbook section (runbook_id#section), similar incidents, confidence, and next steps.",
+            "Cite only ids returned by tools, and finish by calling submit_report;",
+            "do not provide a free-text final answer.",
+        ]
+    )
+    return "\n".join(prompt)
+
 
 # def mcp_tools_to_openai(listed) -> list[dict]: same conversion as step 4 in scripts/try_tool_call.py
 def mcp_tools_to_openai(listed) -> list[dict]:
@@ -82,23 +130,39 @@ def mcp_tools_to_openai(listed) -> list[dict]:
 #      e. If tool_calls_used >= MAX_TOOL_CALLS, offer only submit_report and require confidence low.
 #   5. Write the trace to a JSONL file (one line per step, last line = report and violations).
 #      Return the report, violations, and tool/token counts.
-async def investigate(incident, llm, model, mcp_client, trace_path, allow_ticket=False) -> dict:
+async def investigate(
+    incident,
+    llm,
+    model,
+    mcp_client,
+    trace_path,
+    allow_ticket=False,
+    hide_tools: set[str] | None = None,
+) -> dict:
+    hide_tools = hide_tools or set()
+    if "submit_report" in hide_tools:
+        raise ValueError("submit_report cannot be hidden")
+    investigation_started_at = time.perf_counter()
     alert_fields = ("id", "title", "service", "alert_at", "severity")
+    tools = mcp_tools_to_openai(await mcp_client.list_tools())
+    tools = [
+        tool
+        for tool in tools
+        if tool["function"]["name"] not in hide_tools
+        and (allow_ticket or tool["function"]["name"] != "create_ticket")
+    ]
+    tools.append(REPORT_TOOL)
+    available_tool_names = [tool["function"]["name"] for tool in tools]
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "system",
+            "content": _system_prompt_for_tools(set(available_tool_names)),
+        },
         {
             "role": "user",
             "content": json.dumps({key: incident[key] for key in alert_fields}),
         },
     ]
-    tools = mcp_tools_to_openai(await mcp_client.list_tools())
-    if not allow_ticket:
-        tools = [
-            tool for tool in tools
-            if tool["function"]["name"] != "create_ticket"
-        ]
-    tools.append(REPORT_TOOL)
-    available_tool_names = [tool["function"]["name"] for tool in tools]
     runbook_ids = {
         chunk.runbook_id for chunk in load_all() if chunk.status == "current"
     }
@@ -111,6 +175,7 @@ async def investigate(incident, llm, model, mcp_client, trace_path, allow_ticket
     report_attempts = 0
     final_report = None
     final_violations = []
+    final_hallucinated_ids = []
 
     while True:
         request = {"model": model, "messages": messages}
@@ -122,14 +187,7 @@ async def investigate(incident, llm, model, mcp_client, trace_path, allow_ticket
             }
 
         started_at = time.perf_counter()
-        for attempt in range(4):
-            try:
-                response = llm.chat.completions.create(**request)
-                break
-            except RateLimitError:
-                if attempt == 3:
-                    raise
-                time.sleep(2**attempt)
+        response = rate_limited_chat_completion(llm, request)
         latency_ms = (time.perf_counter() - started_at) * 1000
         usage = response.usage
         prompt_tokens = usage.prompt_tokens if usage is not None else 0
@@ -195,6 +253,9 @@ async def investigate(incident, llm, model, mcp_client, trace_path, allow_ticket
                             )
                         else:
                             final_violations = violations
+                            final_hallucinated_ids = hallucinated_ids(
+                                candidate_report, seen_ids
+                            )
                             if violations:
                                 invalid_ids = set(
                                     hallucinated_ids(candidate_report, seen_ids)
@@ -338,8 +399,10 @@ async def investigate(incident, llm, model, mcp_client, trace_path, allow_ticket
         "violations": final_violations,
         "tool_calls_used": tool_calls_used,
         "seen_ids": seen_ids,
+        "hallucinated_ids": final_hallucinated_ids,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        "seconds": time.perf_counter() - investigation_started_at,
     }
 
 # main():
@@ -352,6 +415,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("incident_id", nargs="?", default="INC-1053")
     parser.add_argument("--allow-ticket", action="store_true")
+    parser.add_argument("--hide-tool", action="append", default=[], metavar="NAME")
     args = parser.parse_args()
 
     incident_fields = ("id", "title", "service", "alert_at", "severity")
@@ -371,12 +435,16 @@ async def main() -> None:
         api_key=os.getenv("ONCALL_LLM_API_KEY"),
     )
     model = os.getenv("ONCALL_MODEL")
-    backend = make_backend("es")
-    server = build_server(backend, DATA_DIR / "tickets.jsonl")
+    mcp_server_url = os.getenv("ONCALL_MCP_SERVER_URL")
+    if mcp_server_url:
+        client_target = mcp_server_url
+    else:
+        backend = make_backend("es")
+        client_target = build_server(backend, DATA_DIR / "tickets.jsonl")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     trace_path = DATA_DIR.parent / "traces" / f"{incident['id']}-{timestamp}.jsonl"
 
-    async with Client(server) as mcp_client:
+    async with Client(client_target) as mcp_client:
         result = await investigate(
             incident,
             llm,
@@ -384,6 +452,7 @@ async def main() -> None:
             mcp_client,
             trace_path,
             allow_ticket=args.allow_ticket,
+            hide_tools=set(args.hide_tool),
         )
 
     print(json.dumps(result["report"], indent=2, ensure_ascii=False))

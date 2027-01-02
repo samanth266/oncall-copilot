@@ -4,35 +4,38 @@ An agent that investigates why a service is failing. Given an alert, it searches
 
 ## Results
 
-| Retrieval, 35 held-out incidents (hybrid search, MiniLM) | Alert title only | Title + top 5 log lines |
-|---|---|---|
-| Runbook recall@1 | 0.257 | 0.486 |
-| Runbook recall@5 | 0.771 | 0.686 |
-| Runbook MRR | 0.475 | 0.600 |
-| Deprecated runbook ranked above correct | 0.286 | 0.229 |
-| Similar-incident hit@1 | 0.743 | 0.686 |
+Evaluated on 35 held-out incidents (the latest third of each failure scenario; answers never indexed or shown
+to the agent). Model: Gemini 3.5 Flash Lite (free tier). 1 run per configuration.
 
-Adding log evidence nearly doubles first-place accuracy, but a fixed pipeline also pulls in red-herring log lines, which cause most of the remaining misses. That gap is what the agent has to close.
+| Approach | Root cause | Cause service | Evidence precision | Invented ids / report | Median cost per incident |
+|---|---|---|---|---|---|
+| Single-shot retrieval (alert title → top runbook) | 25.7% | — | — | 0 | 0.2 s |
+| Two-step pipeline (title + top 5 log lines → top runbook) | 48.6% | — | — | 0 | 0.2 s |
+| Single-call RAG (one LLM call with those lines, runbooks, incidents) | 77.1% | 77.1% | 45.7% | 0.60 | 1 call · 1.9k tokens · 6 s |
+| **Agent** (tools in a loop, MCP) | **100%** | **97.1%** | **100%** | **0** | 4 tool calls · 12.5k tokens · 24 s |
+| Agent without past-incident lookup (ablation) | 100% | 97.1% | 100% | 0.31, all caught | 5 tool calls · 15.7k tokens · 22 s |
 
-| Runbook recall@1 with cross-encoder re-ranking (ms-marco-MiniLM, top 40) | 0.371 | 0.314 |
+**What the numbers show**
+- **Investigating beats a single LLM call.** With the same model, one call with pre-selected context reaches
+  77% on root cause but only 46% evidence precision: the top log lines it's given are mostly noise. The agent
+  follows clues to the service where the cause is (e.g. checkout-api timeouts → order-db slow queries).
+- **Accuracy comes from the investigation, not from copying past incidents.** Hiding `find_similar_incidents`
+  left accuracy unchanged; it only cost one extra tool call and ~25% more tokens.
+- **Citation checking matters.** Single-call RAG invented log ids even when shown the real ones (0.6 per report).
+  Without the similar-incidents tool, the agent invented incident ids such as INC-9999 to fill that field; every
+  one was caught by `validate_report` and removed.
+- **Re-ranking depends on the query.** A cross-encoder raised recall@1 for short queries (0.257 → 0.371) but
+  lowered it for long, noisy ones (0.486 → 0.314), while raising recall@5 (0.686 → 0.829).
 
-Re-ranking helps short queries (+11 pts) but hurts long log-laden ones (−17 pts), at ~0.5 s per query on CPU.
+## Reproduce the evaluation
 
-Cross-encoder re-ranking (ms-marco-MiniLM-L-6-v2, top 40 candidates): title only recall@1 0.257 → 0.371;
-with log lines it lowers recall@1 (0.486 → 0.31–0.37) but raises recall@5 (0.686 → 0.829), at ~0.5–1.5 s per
-query on CPU. It helps short, evidence-based queries, which is what the agent's query rewriting produces.
+```bash
+docker compose up -d elasticsearch && docker compose run --rm seed
+python -m evals.eval_retrieval --backend es --query title+logs
+python -m evals.eval_agent --runs 1          # resumable; re-run the same command to continue
+```
 
-| Agent, early check (4 held-out incidents, Gemini 3.5 Flash Lite) | Result |
-|---|---|
-| Correct root-cause runbook | 4/4 (INC-1053, 1087, 1079, 1097) |
-| Correct cause service | 4/4 (incl. INC-1087, where the cause is on order-db, not the alerting checkout-api) |
-| Cited evidence that is a real signal line | 9/9 |
-| Similar incidents with the same cause | 12/12 |
-| Tool calls per investigation | 4–6 |
-| Input tokens per investigation | 12k–27k |
-
-Three of these four incidents were misses for the fixed retrieval pipelines (right runbook at rank 8–9).
-Full eval over all 35 incidents, 3 runs each, against 3 baselines: Week 3.
+Results are written to `evals/results/agent_eval_<model>.jsonl` (one row per incident and config) and a summary JSON.
 
 ## Architecture
 
@@ -81,6 +84,24 @@ python -m oncall.search.cli runbooks "index went read only after the disk filled
 
 No Docker? `--backend local` runs the same search logic in memory. `ONCALL_EMBEDDER=hash` skips the model download (lexical only, for tests).
 
+## Run with Docker
+
+Build the image, start Elasticsearch, then generate and index the dataset:
+
+```bash
+docker compose up -d elasticsearch && docker compose run --rm seed
+```
+
+Set `ONCALL_MODEL`, `ONCALL_LLM_BASE_URL`, and `ONCALL_LLM_API_KEY` in `.env`, then run an investigation:
+
+```bash
+docker compose run --rm agent python -m oncall.agent INC-1053
+```
+
+The agent container uses the `tools` profile and does not start with the default Compose services.
+Its evaluation runner can also be invoked with `docker compose run --rm agent python -m evals.eval_agent`.
+The generated dataset, traces, and evaluation results persist in shared Docker volumes.
+
 ## The dataset, and why it's built this way
 
 * **16 failure scenarios**, each mapped to one current runbook (`oncall/datagen/scenarios.py`). Examples: Kafka consumer lag, Elasticsearch flood-stage watermark, Hikari pool exhaustion, expired TLS cert, DNS failures, bad deploy config.
@@ -89,6 +110,16 @@ No Docker? `--backend local` runs the same search logic in memory. `ONCALL_EMBED
 * **Noise and red herrings.** About 90% of log lines are normal traffic, including scary-looking WARNs that don't matter.
 * **2 deprecated runbooks** (`status: deprecated`, old `last_reviewed`). They compete with current ones in search on purpose, which gives you a real failure mode to find and fix.
 * **Held-out split.** The latest third of incidents per scenario is "open": the agent only sees the alert. Answers sit in `ground_truth.jsonl`, which is never indexed.
+
+## Limitations
+
+- **Synthetic data.** Logs, incidents and runbooks are generated (16 scenarios). Cause lines are distinctive and
+  alert titles are templated, so the agent saturates at 100% and this set can't separate stronger agent designs.
+  A harder set (varied wording, decoy errors on other services, overlapping incidents) is the next step.
+- **One model, one run.** Results are for Gemini 3.5 Flash Lite, 1 run per configuration; LLM runs vary.
+- **35 test incidents.** Each incident is ~3 percentage points; differences under ~6 points may be noise.
+- **The one remaining cause-service miss** is a definition edge case (an external provider vs. the service
+  whose logs show the problem), not a wrong root cause.
 
 ## Layout
 

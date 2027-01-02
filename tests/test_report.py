@@ -5,6 +5,7 @@ from oncall.report import (
     hallucinated_ids,
     validate_report,
 )
+from oncall.datagen.scenarios import SERVICES
 from oncall.runbooks import load_all
 
 
@@ -79,6 +80,27 @@ def test_runbook_category_mismatch_fails_validation():
     )
 
     assert any("does not match root_cause_category" in item for item in violations)
+
+
+def test_cause_service_tool_enum_matches_our_services():
+    schema = REPORT_TOOL["function"]["parameters"]["properties"]["cause_service"]
+
+    assert schema["enum"] == SERVICES
+    assert schema["description"] == (
+        "The one of OUR services whose logs contain the cause evidence. "
+        "External providers (e.g. a third-party API) belong in the summary, not here."
+    )
+
+
+def test_unknown_cause_service_fails_validation():
+    violations = validate_report(
+        make_report(cause_service="external-payment-provider"),
+        SEEN_IDS,
+        RUNBOOK_IDS,
+    )
+
+    assert any("Unknown cause service" in item for item in violations)
+    assert "external-payment-provider" in violations[0]
 
 
 def test_hallucinated_log_id_fails_validation():
