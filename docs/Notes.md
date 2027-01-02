@@ -35,3 +35,5 @@ While checking my manual investigation against ground truth, I found the data ge
 
 
 Notes.md: one line: "Prediction: re-rank fixes close misses, not bad queries. Result: correct for title only; with logs, re-ranking hurt recall@1 because the query was noisy."
+
+Tool errors go back to the model as messages, not as exceptions, so the agent can recover from bad tool calls. I only count them against the budget, so it can't loop forever on errors."

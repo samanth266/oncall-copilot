@@ -8,6 +8,8 @@ dependencies = [
     "elasticsearch>=9,<10",
     "sentence-transformers>=3.0",
     "mcp[cli]",
+    "openai>=1.0",
+    "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]
