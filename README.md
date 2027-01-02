@@ -18,6 +18,22 @@ Adding log evidence nearly doubles first-place accuracy, but a fixed pipeline al
 
 Re-ranking helps short queries (+11 pts) but hurts long log-laden ones (−17 pts), at ~0.5 s per query on CPU.
 
+Cross-encoder re-ranking (ms-marco-MiniLM-L-6-v2, top 40 candidates): title only recall@1 0.257 → 0.371;
+with log lines it lowers recall@1 (0.486 → 0.31–0.37) but raises recall@5 (0.686 → 0.829), at ~0.5–1.5 s per
+query on CPU. It helps short, evidence-based queries, which is what the agent's query rewriting produces.
+
+| Agent, early check (4 held-out incidents, Gemini 3.5 Flash Lite) | Result |
+|---|---|
+| Correct root-cause runbook | 4/4 (INC-1053, 1087, 1079, 1097) |
+| Correct cause service | 4/4 (incl. INC-1087, where the cause is on order-db, not the alerting checkout-api) |
+| Cited evidence that is a real signal line | 9/9 |
+| Similar incidents with the same cause | 12/12 |
+| Tool calls per investigation | 4–6 |
+| Input tokens per investigation | 12k–27k |
+
+Three of these four incidents were misses for the fixed retrieval pipelines (right runbook at rank 8–9).
+Full eval over all 35 incidents, 3 runs each, against 3 baselines: Week 3.
+
 ## Architecture
 
 ```
@@ -96,3 +112,9 @@ Before we write any code: in 5–6 bullets, summarize what this project does, th
 ```
 
 The answer should mention that ground truth is never exposed to the agent, MCP SDK v2 only, and comment-first mode. Then work through `docs/TASKS.md` in order.
+
+## Use the tools from VS Code Copilot
+
+The MCP server works with any MCP client. With Elasticsearch running, open `.vscode/mcp.json`, start the
+`oncall` server, and in Copilot Chat's agent mode ask it to investigate an alert. In testing, Copilot
+investigated INC-1053 through these tools and found the same cause, runbook and evidence ids as the agent.

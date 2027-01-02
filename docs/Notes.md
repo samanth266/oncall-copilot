@@ -37,3 +37,26 @@ While checking my manual investigation against ground truth, I found the data ge
 Notes.md: one line: "Prediction: re-rank fixes close misses, not bad queries. Result: correct for title only; with logs, re-ranking hurt recall@1 because the query was noisy."
 
 Tool errors go back to the model as messages, not as exceptions, so the agent can recover from bad tool calls. I only count them against the budget, so it can't loop forever on errors."
+
+## T5–T6: re-ranking
+- Prediction: re-ranking fixes close misses, not bad queries. Correct for title-only queries.
+- With log lines in the query, recall@1 dropped (0.486 → 0.314): the cross-encoder read the red-herring lines.
+- Re-ranking against the title only chose es-disk-watermark over thread-pool-rejection for the 429 alerts:
+  the title can't separate them; the logs can. The re-ranker needs a short query containing the evidence.
+
+## T7: MCP server
+- VS Code Copilot investigated INC-1053 through my tools and got the cause, runbook and 6/6 evidence ids right.
+- It separated cause lines from downstream symptoms on its own → supports the evidence/impact split.
+
+## T8: first model call
+- Gemini chose search_logs on search-svc (right), but with query "429" and a 10-minute window: the same dead
+  end I hit in T2. The system prompt now says: empty query, WARN/ERROR, 30 min before to 15 min after.
+
+## T10–T11: agent loop and reports
+- First run: correct answer in 6 tool calls, but it created a ticket unprompted → create_ticket now needs --allow-ticket.
+- It followed my T2 method exactly: empty-query log search → followed the clue to es-cluster → rewrote the
+  error into runbook queries → similar incidents.
+- The model put a category name ("Capacity Exhaustion") instead of a runbook id in root_cause_category, even
+  after a validation error. An enum in the tool schema fixed it. Lesson: constrain the schema, don't just instruct.
+- Early check: 4/4 incidents correct (1053, 1087, 1079, 1097), including 3 the retrieval baselines missed.
+  Caveat: 4 incidents, and the synthetic cause lines are distinctive, so the full eval will likely be lower.

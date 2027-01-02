@@ -22,21 +22,21 @@ Design reference: `docs/DESIGN.md`.
 - [x] **T3 [ME]** `docker compose up -d`, `python -m oncall.ingest`. Done when: 3 indices have expected counts.
 - [x] **T4 [ME]** `eval_retrieval` on ES with MiniLM, both `--query` modes; save JSON.
   Done when: README retrieval table filled from `evals/results/`.
-- [ ] **T5 [CP]** `oncall/search/rerank.py` (cross-encoder) + `--rerank` flag. Done when: offline test passes.
-- [ ] **T6 [ME]** Measure hybrid vs. hybrid + re-ranker; look at the misses; write the one-sentence result.
+- [x] **T5 [CP]** `oncall/search/rerank.py` (cross-encoder) + `--rerank` flag. Done when: offline test passes.
+- [x] **T6 [ME]** Measure hybrid vs. hybrid + re-ranker; look at the misses; write the one-sentence result.
   Done when: "recall@1 went A → B with re-ranking (+N ms/query)" is in NOTES.md. Tag `v0.1-retrieval`.
 
 ## Days 5–9 — MCP server and agent
-- [ ] **T7 [CP]** `oncall/mcp_server.py`, 4 tools, SDK v2, `ToolError` on bad input, in-memory client tests.
+- [x] **T7 [CP]** `oncall/mcp_server.py`, 4 tools, SDK v2, `ToolError` on bad input, in-memory client tests.
   Done when: every tool works in MCP Inspector and tests pass.
-- [ ] **T8 [ME]** Pick the dev model: one LLM call with the tool definitions, print the tool call it asks for.
+- [x] **T8 [ME]** Pick the dev model: one LLM call with the tool definitions, print the tool call it asks for.
   Try 2 models, keep the one that produces valid calls. Done when: choice + reason in NOTES.md.
-- [ ] **T9 [ME]** Fixed script (no LLM): call the tools in the order from T2 and print results.
-- [ ] **T10 [ME]** The agent loop (comment-first): model turn → tool turn → repeat, budget 12, JSONL trace.
+- [x] **T9 [ME]** Fixed script (no LLM): call the tools in the order from T2 and print results. Done when: skipped: tools already verified through Copilot (D31).
+- [x] **T10 [ME]** The agent loop (comment-first): model turn → tool turn → repeat, budget 12, JSONL trace.
   Done when: runs end to end on 1 incident. **Paste agent.py into Claude for review before T11.**
-- [ ] **T11 [ME+CP]** `oncall/report.py`: report dataclass + `validate_report()` citation rules + tests.
-- [ ] **T12 [ME]** Stages plan → investigate → verify → report, stage recorded in the trace.
-- [ ] **T13 [ME]** Run 5 incidents end to end; read every trace; fix the worst problem.
+- [x] **T11 [ME+CP]** `oncall/report.py`: report dataclass + `validate_report()` citation rules + tests.
+- [ ] **T12 [ME]** Folded into S1 (reflection step); the agent already follows the stages through its prompt.
+- [x] **T13 [ME]** Run 5 incidents end to end; read every trace; fix the worst problem.
   Done when: tag `v0.2-agent`. **Add the project to the resume.**
 
 ## Days 10–14 — evals and polish

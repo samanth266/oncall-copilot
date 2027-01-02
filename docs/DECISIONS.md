@@ -64,10 +64,14 @@ Status: **Accepted** (in the code or plan), **Proposed** (agreed direction, not 
 ### D12. all-MiniLM-L6-v2 for embeddings — Accepted
 - **Why:** free, runs on CPU, 384 dimensions, good enough to start. Try `bge-small-en-v1.5` if vocabulary mismatch shows up in error analysis.
 
-### D13. Cross-encoder re-ranking — Accepted with conditions
-- Measured (T6): title-only recall@1 0.257 → 0.371; title+logs recall@1 0.486 → 0.314; ~470–620 ms per query on CPU.
-- Why it hurts long queries: the cross-encoder scores against the whole noisy query (red-herring log lines) and was trained on web Q&A, not log text; re-ranking also discards the exact-match strength of BM25.
-- Decision: keep it as an option; use it only on short, rewritten queries (as the agent will produce). Re-test inside the agent.
+### D13. Cross-encoder re-ranking — Accepted as an option, off in baselines
+- Title only: recall@1 0.257 → 0.371. Title+logs: recall@1 0.486 → 0.314 (re-rank with the full query) or
+  0.371 (re-rank with the title only), but recall@5 0.686 → 0.829.
+- Why it hurts long queries: the cross-encoder scores against the whole query, including red-herring log lines,
+  and was trained on web Q&A, not log text; re-ranking also discards BM25's exact-match strength.
+- Why the title alone isn't enough: it can't separate runbooks with the same symptom (thread-pool-rejection vs.
+  es-disk-watermark for "search-svc 429s").
+- For an agent, recall@5 matters more than recall@1: the agent reads the top 5 and chooses using evidence.
 
 ---
 
@@ -79,9 +83,12 @@ Status: **Accepted** (in the code or plan), **Proposed** (agreed direction, not 
 ### D15. `search_logs` can list errors without a query — Proposed
 - **Why:** found during T2 — keyword search forces you to guess words. My first query ("429 rejected error") on search-svc returned nothing, because the alerting service logs downstream symptoms, not the cause. An engineer starts by listing all WARN/ERROR lines in the window; the agent should be able to do the same.
 
-### D16. Tools exposed through an MCP server — Proposed (T7)
-- **Rejected:** plain Python functions called directly by the agent.
-- **Why:** MCP is the standard way to give agents tools. The same server works with any MCP client (IDEs, other agents), and it separates tool code from agent code, so each can be tested alone.
+### D16. Tools exposed through an MCP server — Accepted
+- Rejected: plain function calling with the search code inside the agent.
+- Why: the same tools work in the agent, VS Code Copilot and the MCP Inspector (verified); the server is the
+  single entry point for data, which makes citation checking and safety limits easy.
+- Trade-off: an extra process, some latency per call, more setup. For one app with one or two APIs, plain
+  function calling would be simpler.
 
 ### D17. Hand-written agent loop for v1; LangGraph later — Accepted
 - **Rejected for v1:** LangGraph, LangChain, CrewAI.
@@ -97,9 +104,9 @@ Status: **Accepted** (in the code or plan), **Proposed** (agreed direction, not 
 ### D20. Structured JSON report with citations checked in code — Proposed (T11)
 - **Why:** structured output can be graded automatically. Every cited id must have come back from a tool in this run; unknown ids are removed and counted as hallucinated citations. Enforced in code, not just requested in the prompt.
 
-### D21. Separate `evidence` (cause) from `impact` (downstream symptoms) — Open
-- **Problem (T2):** I cited a search-svc 503 line; it's valid, but ground truth counts only cause-side lines, so my evidence precision was 2/3.
-- **Option A:** cite only cause-side lines. **Option B (leaning):** two fields, `evidence` and `impact`; only `evidence` counts toward precision. B matches how engineers write postmortems.
+### D21. Separate `evidence` (cause) from `impact` (downstream symptoms) — Accepted
+- Chose option B: two report fields; only `evidence` counts toward evidence precision.
+- Supporting observation: both Copilot and the agent naturally separated cause lines from downstream symptoms.
 
 ---
 
@@ -114,3 +121,38 @@ Status: **Accepted** (in the code or plan), **Proposed** (agreed direction, not 
 
 ### D24. Copilot works comment-first on core files — Accepted
 - **Why:** I'm new to agent code. I outline each core function as comments; Copilot writes code under them and explains it. I decide the design and can explain every line.
+
+### D25. One MCP server for v1 — Accepted
+- All 4 tools share one Elasticsearch connection and search layer.
+- In production these would likely be 3 servers (logs, knowledge, ticketing) owned by different teams; the agent
+  would open one client per server.
+
+### D26. OpenAI-compatible client for the LLM — Accepted
+- Rejected: provider-specific SDKs (e.g. google-genai).
+- Why: one adapter; switch between Gemini, Groq or paid models through `.env` alone; enables model comparisons.
+- Trade-off: some provider-specific features are only reachable through `extra_body`.
+
+### D27. Gemini 3.5 Flash Lite (free tier) for development — Accepted
+- Laptop has an integrated GPU and 16 GB RAM (95% used with Elasticsearch running), so local models are impractical.
+- Free tier: 15 requests/min, 500/day, enough for ~40–50 investigations a day. Groq's free tier dropped to
+  100 requests/day per model; Gemini Helium/3.8 Flash allow only 20/day free.
+- Evals fit in the free tier by running one eval run per day.
+
+### D28. Tool errors go back to the model as messages — Accepted
+- Unknown tool names, malformed arguments and tool exceptions become tool-result messages, not crashes,
+  so the agent can correct itself. They count toward the tool budget, so it can't loop forever.
+- `raise_exceptions=True` on the MCP client is used in tests only.
+
+### D29. Side-effect tools need explicit permission — Accepted
+- Found in the first real run: the agent created a ticket nobody asked for, because `create_ticket` was offered.
+- Now `create_ticket` is only offered with `--allow-ticket`. A human-approval step is the production version.
+
+### D30. Final answer through a `submit_report` tool with an enum of runbook ids — Accepted
+- Free-text answers can't be graded or checked; the agent ends by calling `submit_report` with a fixed schema.
+- Found: the model wrote "Capacity Exhaustion" in `root_cause_category` twice, even after a validation error.
+  A JSON-schema `enum` of current runbook ids fixed it; the runbook field must also match the category.
+- Every cited id is checked against the ids tools returned in this run; unknown ids are removed and counted as
+  hallucinated citations.
+
+### D31. Skipped the "fixed script" step (T9) — Accepted
+- Copilot's run through the MCP server already proved the tools work end to end, so the loop was built next.
