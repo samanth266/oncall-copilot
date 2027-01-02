@@ -20,11 +20,11 @@ An alert names a symptom ("checkout-api request timeouts"), not a cause. The cau
 
 ## Goals and non-goals
 
-The project succeeds if the agent beats single-shot retrieval on root-cause accuracy, measured on 35 held-out incidents, and every number in the README can be reproduced with one command.
+The project succeeds if the agent beats all three baselines (single-shot retrieval, the two-step pipeline, and single-shot RAG with one LLM call) on root-cause accuracy, measured on 35 held-out incidents, and every number in the README can be reproduced with one command.
 
 **Goals**
 
-- Find the correct root-cause category (runbook id) for held-out incidents, and beat the Week 1 single-shot baseline.
+- Find the correct root-cause category (runbook id) for held-out incidents, and beat every baseline, including one that has an LLM but no investigation loop.
 - Cite evidence: every claim links to a log id or runbook chunk the tools returned. No invented evidence.
 - Run locally for free: Docker Compose, a free or local model, no paid services required.
 - Be explainable: the agent loop, fusion and metrics are hand-written, small and readable.
@@ -189,7 +189,7 @@ Every headline metric except faithfulness is checked in code against ground trut
 
 | Metric | Computed as | Target |
 | --- | --- | --- |
-| Root-cause accuracy | `root_cause_category` == ground-truth `runbook_id` | Beat the single-shot baseline by 15+ points |
+| Root-cause accuracy | `root_cause_category` == ground-truth `runbook_id` | Beat the strongest baseline by 10+ points |
 | Cause-service accuracy | `cause_service` == ground truth | Report it |
 | Evidence precision | Cited log ids that are in `signal_log_ids` / all cited log ids | ≥ 0.8 |
 | Hallucinated citations | Cited ids that no tool returned this run | 0 |
@@ -197,7 +197,7 @@ Every headline metric except faithfulness is checked in code against ground trut
 | Cost | Tool calls, tokens, seconds per incident (median) | Report it |
 | Faithfulness | LLM judge: share of summary claims supported by the cited evidence. Checked first against 20 reports you label by hand | ≥ 0.9, judge agrees with your labels ≥ 85% |
 
-**Baselines, all in one table:** (1) single-shot hybrid retrieval on the alert title, (2) the fixed two-step pipeline (`title+logs`), (3) the agent. Run (3) with each model you compare.
+**Baselines, all in one table:** (1) single-shot hybrid retrieval on the alert title (top runbook = answer, no LLM), (2) the fixed two-step pipeline, top 5 log lines added to the query (no LLM; `title+logs`), (3) single-shot RAG with one LLM call: the model gets the alert, the top 5 log lines and the top 5 runbook chunks and picks the cause, with no tools and no loop, (4) the agent. Baseline 3 shows whether the gain comes from investigating or just from having an LLM. Run (3) and (4) with the same model. Measured so far (T4, hybrid, MiniLM): baseline 1 recall@1 = 0.257, baseline 2 = 0.486.
 
 **Error analysis loop:** run the eval, read every failed trace, put each in one category (for example: stopped too early, never searched the cause service, trusted a red-herring WARN, chose a deprecated runbook), fix the biggest category, then run again. Keep a short log of each round in `evals/CHANGELOG.md`; it becomes the README story.
 
