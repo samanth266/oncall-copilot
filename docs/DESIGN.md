@@ -107,9 +107,9 @@ The MCP server exposes 4 tools that wrap the Week 1 search layer. It runs over s
 
 | Tool | Inputs | Returns | Notes |
 | --- | --- | --- | --- |
-| `search_logs` | `query`, `start`, `end` (ISO), `service?`, `levels?`, `k=20` (max 50) | `[{id, @timestamp, service, level, message}]` | BM25 only. Time window required, max 2 h, so the agent can't fetch everything. |
-| `search_runbooks` | `query`, `k=5`, `include_deprecated=false` | `[{chunk_id, title, section, text, last_reviewed, status}]` | Hybrid search, then re-ranking. Deprecated runbooks hidden unless asked for. |
-| `find_similar_incidents` | `query`, `k=5`, `service?` | `[{id, title, service, root_cause, resolution, runbook_id}]` | Hybrid search, then re-ranking, over resolved incidents only. |
+| `search_logs` | `start`, `end` (ISO), `query?`, `service?`, `levels?`, `k=20` (max 50) | `[{id, timestamp, service, level, message}]` | BM25 only when a query is supplied; empty query lists WARN/ERROR lines (or the requested levels) by time. Time window required, max 2 h, so the agent can't fetch everything. |
+| `search_runbooks` | `query`, `k=5`, `include_deprecated=false` | `[{chunk_id, runbook_id, title, section, status, last_reviewed, text}]` | Hybrid search. Deprecated runbooks hidden unless asked for. |
+| `find_similar_incidents` | `query`, `k=5`, `service?` | `[{id, title, service, root_cause, resolution, runbook_id}]` | Hybrid search over resolved incidents only. |
 | `create_ticket` | `title`, `summary`, `severity`, `evidence_ids` | `{ticket_id}` | Appends to `data/tickets.jsonl`. The only tool with side effects. |
 
 **Tool design rules**

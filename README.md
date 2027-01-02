@@ -14,6 +14,10 @@ An agent that investigates why a service is failing. Given an alert, it searches
 
 Adding log evidence nearly doubles first-place accuracy, but a fixed pipeline also pulls in red-herring log lines, which cause most of the remaining misses. That gap is what the agent has to close.
 
+| Runbook recall@1 with cross-encoder re-ranking (ms-marco-MiniLM, top 40) | 0.371 | 0.314 |
+
+Re-ranking helps short queries (+11 pts) but hurts long log-laden ones (−17 pts), at ~0.5 s per query on CPU.
+
 ## Architecture
 
 ```

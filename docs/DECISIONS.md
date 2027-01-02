@@ -64,10 +64,10 @@ Status: **Accepted** (in the code or plan), **Proposed** (agreed direction, not 
 ### D12. all-MiniLM-L6-v2 for embeddings — Accepted
 - **Why:** free, runs on CPU, 384 dimensions, good enough to start. Try `bge-small-en-v1.5` if vocabulary mismatch shows up in error analysis.
 
-### D13. Cross-encoder re-ranking of the top 30 — Proposed (T5–T6)
-- **Chose:** `BAAI/bge-reranker-base` re-scores the top 30 hybrid results, keeps the top 5.
-- **Why:** a cross-encoder reads query and chunk together, so it ranks more precisely than embeddings alone. It targets the case where the right runbook sits at rank 2–5.
-- **Trade-off:** extra latency per query. Will be measured (recall@1, MRR, ms per query) before deciding to keep it.
+### D13. Cross-encoder re-ranking — Accepted with conditions
+- Measured (T6): title-only recall@1 0.257 → 0.371; title+logs recall@1 0.486 → 0.314; ~470–620 ms per query on CPU.
+- Why it hurts long queries: the cross-encoder scores against the whole noisy query (red-herring log lines) and was trained on web Q&A, not log text; re-ranking also discards the exact-match strength of BM25.
+- Decision: keep it as an option; use it only on short, rewritten queries (as the agent will produce). Re-test inside the agent.
 
 ---
 

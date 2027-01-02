@@ -88,3 +88,14 @@ class ESBackend:
             knn["filter"] = {"bool": {"filter": must, "must_not": must_not}}
         resp = self.es.search(index=index, size=k, knn=knn, source_excludes=["embedding"])
         return self._hits(resp)
+
+    def list_logs(self, filters=None, k=20):
+        must, must_not = self._filter_clauses(LOGS_INDEX, filters)
+        resp = self.es.search(
+            index=LOGS_INDEX,
+            size=k,
+            query={"bool": {"filter": must, "must_not": must_not}},
+            sort=[{"@timestamp": {"order": "asc"}}],
+            source_excludes=["embedding"],
+        )
+        return self._hits(resp)

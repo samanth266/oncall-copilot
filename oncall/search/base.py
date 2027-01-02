@@ -27,6 +27,11 @@ class Hit:
 class SearchBackend(Protocol):
     def keyword(self, index: str, query: str, k: int = 10, filters: Filters | None = None) -> list[Hit]: ...
     def vector(self, index: str, query: str, k: int = 10, filters: Filters | None = None) -> list[Hit]: ...
+    def list_logs(self, filters: Filters | None = None, k: int = 20) -> list[Hit]: ...
+
+
+class Reranker(Protocol):
+    def rerank(self, query: str, hits: list[Hit], top_k: int) -> list[Hit]: ...
 
 
 def hybrid(backend: SearchBackend, index: str, query: str, k: int = 10,
@@ -37,3 +42,10 @@ def hybrid(backend: SearchBackend, index: str, query: str, k: int = 10,
     docs = {h.id: h.doc for h in kw + vec}
     fused = rrf([[h.id for h in kw], [h.id for h in vec]])
     return [Hit(i, s, docs[i]) for i, s in fused[:k]]
+
+
+def hybrid_rerank(backend: SearchBackend, reranker: Reranker, index: str, query: str, k: int = 10,
+                  filters: Filters | None = None, pool: int = 30) -> list[Hit]:
+    """Re-rank a larger hybrid result pool, then return only the requested top hits."""
+    hits = hybrid(backend, index, query, k=pool, filters=filters)
+    return reranker.rerank(query, hits, top_k=k)

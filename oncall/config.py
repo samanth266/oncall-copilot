@@ -19,6 +19,7 @@ RUNBOOKS_INDEX = "oncall-runbooks"
 EMBEDDER = os.getenv("ONCALL_EMBEDDER", "minilm")
 MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 EMBED_DIMS = 384
+RERANKER_MODEL = os.getenv("ONCALL_RERANKER", "cross-encoder/ms-marco-MiniLM-L-6-v2")
 
 # Reciprocal Rank Fusion constant (60 is the value from the original RRF paper).
 RRF_K = int(os.getenv("ONCALL_RRF_K", "60"))

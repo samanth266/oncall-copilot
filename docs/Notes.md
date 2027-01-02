@@ -32,3 +32,6 @@ While checking my manual investigation against ground truth, I found the data ge
 - Kafka incidents (INC-1077, 1078, 1079, 1081) fail repeatedly: alert words ("throughput dropped below SLO") don't match runbook words ("consumer lag").
 - 3 of 8 misses are at rank 2–3 (INC-1073, 1076, 1078): the re-ranker's target.
 - Caution: 35 incidents, so each one is about 3 points. Differences under ~6 points may be noise.
+
+
+Notes.md: one line: "Prediction: re-rank fixes close misses, not bad queries. Result: correct for title only; with logs, re-ranking hurt recall@1 because the query was noisy."

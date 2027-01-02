@@ -9,6 +9,7 @@ from collections import Counter
 import numpy as np
 
 from oncall.corpus import EMBEDDED, SERVICE_FIELD
+from oncall.config import LOGS_INDEX
 from oncall.search.base import Filters, Hit
 
 _TOKEN = re.compile(r"[a-z0-9_]+")
@@ -91,3 +92,9 @@ class LocalBackend:
                 if len(out) == k:
                     break
         return out
+
+    def list_logs(self, filters=None, k=20):
+        docs = self.docs[LOGS_INDEX]
+        matching = [d for d in docs if self._allowed(LOGS_INDEX, d, filters)]
+        matching.sort(key=lambda d: d["@timestamp"])
+        return [Hit(d["id"], 0.0, d) for d in matching[:k]]
